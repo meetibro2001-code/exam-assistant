@@ -34,3 +34,37 @@ def make_snippet(text, word, size=100):
     end = min(len(text), position + len(word) + size)
     snippet = text[start:end].replace("\n", " ")
     return ("..." if start > 0 else "") + snippet + ("..." if end < len(text) else "")
+
+def chunk_pages(pages, max_chars=600, overlap=100):
+    """Cut each page into small chunks. Every chunk remembers its page number.
+
+    max_chars: roughly how long one chunk can be.
+    overlap: how many characters are repeated at the start of the next chunk,
+             so a sentence cut in the middle is still found in one of them.
+    """
+    chunks = []
+    for p in pages:
+        text = p["text"].strip()
+        if not text:
+            continue
+        start = 0
+        while start < len(text):
+            end = min(start + max_chars, len(text))
+            if end < len(text):
+                # try to cut at the last line break or space, not in the middle of a word
+                cut = max(text.rfind("\n", start, end), text.rfind(" ", start, end))
+                if cut > start + max_chars // 2:
+                    end = cut
+            piece = text[start:end].strip()
+            if piece:
+                chunks.append({"id": len(chunks), "page": p["page"], "text": piece})
+            if end >= len(text):
+                break
+            new_start = max(end - overlap, start + 1)
+            # move forward to the start of a word, so a chunk never begins in the middle of one
+            # (but never past the end of this chunk, or text could be skipped)
+            probe = new_start
+            while probe < end and not text[probe - 1].isspace():
+                probe += 1
+            start = probe if probe < end else new_start
+    return chunks
