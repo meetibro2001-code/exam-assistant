@@ -1,0 +1,12 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Secrets: never upload these to GitHub
+.env
+.streamlit/secrets.toml
+
+# Your study material stays on your computer
+*.pdf
+uploads/
