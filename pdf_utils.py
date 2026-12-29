@@ -1,3 +1,5 @@
+import random
+
 from pypdf import PdfReader
 
 
@@ -35,6 +37,7 @@ def make_snippet(text, word, size=100):
     snippet = text[start:end].replace("\n", " ")
     return ("..." if start > 0 else "") + snippet + ("..." if end < len(text) else "")
 
+
 def chunk_pages(pages, max_chars=600, overlap=100):
     """Cut each page into small chunks. Every chunk remembers its page number.
 
@@ -68,3 +71,15 @@ def chunk_pages(pages, max_chars=600, overlap=100):
                 probe += 1
             start = probe if probe < end else new_start
     return chunks
+
+
+def sample_chunks(chunks, k=6):
+    """Pick k chunks spread across the whole PDF (a different mix each time)."""
+    if len(chunks) <= k:
+        return list(chunks)
+    step = len(chunks) / k
+    picked = []
+    for i in range(k):
+        index = min(int(i * step + random.random() * step), len(chunks) - 1)
+        picked.append(chunks[index])
+    return picked
