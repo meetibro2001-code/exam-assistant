@@ -65,9 +65,9 @@ def clean_answer(text):
     return re.sub(r"(?<=\S) {2,}", " ", text)                    # tidy double spaces inside a line
 
 
-def _post(messages, max_tokens):
+def _post(messages, max_tokens, api_key=None):
     """Send messages to Groq and return the reply text. Raises AnswerError with a plain message."""
-    key = (os.getenv("AI_API_KEY") or "").strip()
+    key = (api_key or os.getenv("AI_API_KEY") or "").strip()
     if not key or key == "your_key_here":
         raise AnswerError("No API key found. Put your key in the .env file as AI_API_KEY=... and restart the app.")
     model = (os.getenv("AI_MODEL") or DEFAULT_MODEL).strip()
@@ -103,9 +103,9 @@ def _post(messages, max_tokens):
     return text
 
 
-def ask_ai(question, chunks, style=""):
+def ask_ai(question, chunks, style="", api_key=None):
     """Answer a question from the chunks. style is one of the MARK_STYLES texts."""
-    text = _post(build_messages(question, chunks, style), max_tokens=2500)
+    text = _post(build_messages(question, chunks, style), max_tokens=2500, api_key=api_key)
     return clean_answer(text)
 
 
@@ -178,8 +178,8 @@ def parse_quiz(text):
     return quiz
 
 
-def make_quiz(chunks, n=5):
+def make_quiz(chunks, n=5, api_key=None):
     """Ask the AI for n multiple-choice questions based on the chunks."""
     n = max(1, min(int(n), MAX_QUIZ_QUESTIONS))
-    text = _post(build_quiz_messages(chunks, n), max_tokens=3500)
+    text = _post(build_quiz_messages(chunks, n), max_tokens=3500, api_key=api_key)
     return parse_quiz(text)[:n]

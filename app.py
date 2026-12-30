@@ -1,10 +1,64 @@
+import os
+
 import streamlit as st
+from dotenv import load_dotenv
 from pdf_utils import extract_pages, search_pages, make_snippet, chunk_pages, sample_chunks
 from embeddings import embed_chunks, embed_question, top_chunks
 from llm import (ask_ai, make_quiz, AnswerError, NOT_FOUND_TAG,
                  MARK_STYLES, MAX_QUIZ_QUESTIONS)
+from usage import DailyBudget
 
-st.set_page_config(page_title="Exam Prep Assistant")
+load_dotenv()
+st.set_page_config(page_title="Exam Prep Assistant", page_icon="📚")
+
+MAX_PAGES = 150          # the free hosting has limited memory, so very large PDFs are refused
+MAX_QUESTION_CHARS = 500
+MAX_TOPIC_CHARS = 100
+
+
+def setting(name, default=None):
+    """Read a setting from Streamlit secrets (online) or the .env file / environment (on your computer)."""
+    try:
+        value = st.secrets.get(name)
+    except Exception:           # no secrets file on your computer
+        value = None
+    return value if value not in (None, "") else os.getenv(name, default)
+
+
+OWNER_KEY = (setting("AI_API_KEY") or "").strip()
+if OWNER_KEY == "your_key_here":
+    OWNER_KEY = ""
+DAILY_LIMIT = int(setting("DEMO_DAILY_LIMIT", 30))      # requests per day on the owner's key, for ALL visitors
+SESSION_LIMIT = int(setting("SESSION_LIMIT", 8))        # requests per visit on the owner's key
+
+
+@st.cache_resource
+def get_budget(limit):
+    return DailyBudget(limit)
+
+
+def call_ai(function, *args, **kwargs):
+    """Run an AI call with the visitor's own key if given, otherwise the owner's key within the limits."""
+    user_key = (st.session_state.get("user_key") or "").strip()
+    if user_key:
+        return function(*args, api_key=user_key, **kwargs)
+    if not OWNER_KEY:
+        raise AnswerError("No API key is set up. Paste your own free Groq key in the sidebar (console.groq.com).")
+    if st.session_state["demo_used"] >= SESSION_LIMIT:
+        raise AnswerError(f"You have used the {SESSION_LIMIT} free demo requests for this visit. "
+                          "Paste your own free Groq key in the sidebar to keep going.")
+    budget = get_budget(DAILY_LIMIT)
+    if not budget.take():
+        raise AnswerError("Today's free demo limit is used up. Paste your own free Groq key in the sidebar, or come back tomorrow.")
+    try:
+        result = function(*args, api_key=OWNER_KEY, **kwargs)
+    except AnswerError:
+        budget.refund()          # a failed call does not count
+        raise
+    st.session_state["demo_used"] += 1
+    show_counter()               # update the sidebar straight away
+    return result
+
 
 
 def show_answer(item, show_chunks=True):
@@ -31,6 +85,29 @@ def remember(entry):
     history.insert(0, entry)
     del history[20:]
 
+st.session_state.setdefault("demo_used", 0)
+
+with st.sidebar:
+    st.header("About")
+    st.write("Upload a PDF, ask questions and get answers with page numbers, or take a quiz made from your own pages.")
+    st.text_input("Your Groq API key (optional)", type="password", key="user_key",
+                  help="Free at console.groq.com. Used only for your requests in this visit and never saved.")
+    counter_slot = st.empty()
+
+
+def show_counter():
+    """Show which key is in use and how many free demo requests are left."""
+    if (st.session_state.get("user_key") or "").strip():
+        counter_slot.caption("Using your own key.")
+    elif OWNER_KEY:
+        counter_slot.caption(f"Free demo requests left today: {get_budget(DAILY_LIMIT).left()}. "
+                             f"This visit: {max(0, SESSION_LIMIT - st.session_state['demo_used'])}.")
+    else:
+        counter_slot.caption("Paste a key above to use the AI features.")
+
+
+show_counter()
+
 st.title("Exam Prep Assistant")
 st.write("Upload your notes or question bank (PDF), ask questions, or practise with a quiz made from your own pages.")
 
@@ -42,6 +119,10 @@ if file:
     if st.session_state.get("file_key") != file_key:
         with st.spinner("Reading the PDF and building the search index..."):
             pages = extract_pages(file)
+            if len(pages) > MAX_PAGES:
+                st.error(f"This PDF has {len(pages)} pages. To keep the app fast, the limit is {MAX_PAGES} pages. "
+                         "Please upload a shorter file or split it.")
+                st.stop()
             chunks = chunk_pages(pages)
             vectors = embed_chunks(chunks)
         st.session_state["file_key"] = file_key
@@ -75,7 +156,9 @@ if file:
             marks = st.selectbox("Answer length", list(MARK_STYLES.keys()))
             submitted = st.form_submit_button("Get answer")
 
-        if submitted and question.strip():
+        if submitted and len(question.strip()) > MAX_QUESTION_CHARS:
+            st.error(f"Please keep the question under {MAX_QUESTION_CHARS} characters.")
+        elif submitted and question.strip():
             q = question.strip()
             cache_key = (file_key, q.lower(), marks)
             result = st.session_state["answers"].get(cache_key)
@@ -83,7 +166,7 @@ if file:
                 best = top_chunks(embed_question(q), vectors, chunks, k=4)
                 try:
                     with st.spinner("Thinking..."):
-                        answer = ask_ai(q, best, MARK_STYLES[marks])
+                        answer = call_ai(ask_ai, q, best, MARK_STYLES[marks])
                     result = {"chunks": best, "answer": answer, "error": None}
                     st.session_state["answers"][cache_key] = result
                 except AnswerError as e:
@@ -120,14 +203,16 @@ if file:
             n = st.number_input("Number of questions", min_value=1, max_value=MAX_QUIZ_QUESTIONS, value=5, step=1)
             make = st.form_submit_button("Make quiz")
 
-        if make:
+        if make and len(topic.strip()) > MAX_TOPIC_CHARS:
+            st.error(f"Please keep the topic under {MAX_TOPIC_CHARS} characters.")
+        elif make:
             if topic.strip():
                 picked = top_chunks(embed_question(topic.strip()), vectors, chunks, k=6)
             else:
                 picked = sample_chunks(chunks, k=6)
             try:
                 with st.spinner("Writing your quiz..."):
-                    quiz = make_quiz(picked, int(n))
+                    quiz = call_ai(make_quiz, picked, int(n))
                 st.session_state["quiz"] = quiz
                 st.session_state["quiz_id"] = st.session_state.get("quiz_id", 0) + 1
                 st.session_state["quiz_checked"] = False

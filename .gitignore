@@ -10,3 +10,4 @@ __pycache__/
 # Your study material stays on your computer
 *.pdf
 uploads/
+.agents/
