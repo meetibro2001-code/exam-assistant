@@ -2,7 +2,7 @@
 
 An AI study helper. Upload your notes or a question bank (PDF), ask questions in plain English, and get answers **from your own pages, with page numbers**. You can also practise with an auto-made quiz.
 
-**Live demo:** _coming soon_
+**Live demo:** [hrutvik-exam-prep.streamlit.app](https://hrutvik-exam-prep.streamlit.app)
 
 ![Home page](screenshots/home.png)
 
