@@ -1,4 +1,6 @@
+import html
 import os
+from pathlib import Path
 
 import streamlit as st
 from dotenv import load_dotenv
@@ -10,6 +12,18 @@ from usage import DailyBudget
 
 load_dotenv()
 st.set_page_config(page_title="Exam Prep Assistant", page_icon="📚")
+
+
+def load_css():
+    """Load the look of the app from style.css (if the file is missing, the app still works)."""
+    try:
+        css = Path(__file__).with_name("style.css").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return
+    st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
+
+
+load_css()
 
 MAX_PAGES = 150          # the free hosting has limited memory, so very large PDFs are refused
 MAX_QUESTION_CHARS = 500
@@ -68,7 +82,9 @@ def show_answer(item, show_chunks=True):
     elif not item["answer"] or item["answer"].strip() == NOT_FOUND_TAG:
         st.info("I could not find the answer to this in your PDF. Try different words, or check that the topic is in this file.")
     else:
-        st.markdown(item["answer"])
+        with st.container(border=True):
+            st.markdown('<span class="answer-marker"></span>', unsafe_allow_html=True)
+            st.markdown(item["answer"])
         used = sorted({c["page"] for c in item["chunks"]})
         st.caption("Pages searched for this answer: " + ", ".join(str(p) for p in used))
     if show_chunks:
@@ -108,10 +124,27 @@ def show_counter():
 
 show_counter()
 
-st.title("Exam Prep Assistant")
-st.write("Upload your notes or question bank (PDF), ask questions, or practise with a quiz made from your own pages.")
+st.markdown(
+    '<div class="eyebrow">AI study companion</div>'
+    '<h1 class="hero">Exam Prep <em>Assistant</em></h1>'
+    '<p class="lede">Upload your notes or a question bank. Ask in plain English and get answers '
+    'from your own pages, with the page number, or practise with a quiz.</p>'
+    '<div class="chips"><span class="chip">Answers with page numbers</span>'
+    '<span class="chip">3, 5 and 7 mark lengths</span><span class="chip">Quiz mode</span></div>',
+    unsafe_allow_html=True,
+)
 
 file = st.file_uploader("Upload a PDF", type="pdf")
+
+if not file:
+    st.markdown(
+        '<div class="steps">'
+        '<div class="step"><b>01</b><h4>Upload</h4><p>Add a PDF of your notes or a question bank.</p></div>'
+        '<div class="step"><b>02</b><h4>Ask</h4><p>Type a question and choose how long the answer should be.</p></div>'
+        '<div class="step"><b>03</b><h4>Practise</h4><p>Take a quiz made from your own pages.</p></div>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
 
 if file:
     # Build the search index only once per file (not on every click)
@@ -179,7 +212,11 @@ if file:
 
         last = st.session_state.get("last")
         if last:
-            st.markdown(f"**Question:** {last['question']}  ({last['marks']})")
+            st.markdown(
+                f'<div class="qline"><span>Question</span>{html.escape(last["question"])} '
+                f'<i>({html.escape(last["marks"])})</i></div>',
+                unsafe_allow_html=True,
+            )
             show_answer(last)
 
         older = [h for h in st.session_state["history"] if not last or h["key"] != last["key"]]
