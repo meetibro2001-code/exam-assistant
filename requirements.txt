@@ -1,6 +1,6 @@
-streamlit
-pypdf
-python-dotenv
-fastembed
-numpy
-requests
+streamlit==1.69.0
+pypdf==7.4.2
+python-dotenv==1.2.4
+fastembed==0.10.0
+numpy==2.5.5
+requests==2.34.2
